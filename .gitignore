@@ -10,6 +10,7 @@ build/
 
 # Virtual environments
 venv/
+.venv/
 env/
 ENV/
 
@@ -22,12 +23,21 @@ tmp_whisper_*/
 # Input and output directories (optional, uncomment if you don't want to include these)
 input/
 output/
+Input/
+Output/
 
-# モジュラー版の試作コード
-modular/
+# モジュラー版の試作コード（ソースはlegacy/へ退避済み、残存データは追跡しない）
+# 先頭スラッシュでルート直下のみ対象にし、legacy/modular/ は追跡対象に含める
+/modular/
 
-# Archive folder
-archive/
+# Archive folder（legacy/archive/へ退避済み）
+/archive/
+
+# legacy/ 配下の重量物は追跡しない（退避したソースコード自体は追跡する）
+legacy/**/venv/
+legacy/**/__pycache__/
+legacy/**/input/
+legacy/**/output/
 
 # IDE specific files
 .idea/
@@ -42,4 +52,3 @@ Thumbs.db
 GITHUB_PUBLICATION.md
 
 TEST_GUIDE.md
-test_basic.py

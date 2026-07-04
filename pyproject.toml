@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audio-transcript"
+version = "0.6.0"
+description = "音声・動画ファイルから高精度な文字起こしを生成するCLI（Whisper + Claude）"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = [
+    "openai>=1.54.0",
+    "anthropic>=0.39.0",
+    "pydub>=0.25.1",
+    "moviepy>=1.0.3",
+    "tqdm>=4.66.0",
+    "chardet>=5.2.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+# パッケージ化（Phase 4 で src/audio_transcript へ移行予定）の暫定エントリポイント。
+# 現状は最新版スクリプトを直接実行する。
+[project.scripts]
+audio-transcript = "audio_transcriber_202506:main"
+
+[tool.setuptools]
+# 現状はモジュール分割前のため、フラットな単一モジュール構成を明示する。
+py-modules = [
+    "audio_transcriber_202506",
+    "config",
+    "japanese_text_processor",
+    "colab_local_compatibility",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+# tests/manual/ はライブAPIを叩く手動スモークスクリプトのため自動収集しない。
+addopts = "--ignore=tests/manual"

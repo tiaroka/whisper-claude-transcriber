@@ -1,0 +1,15 @@
+# 音声文字起こしシステム 依存パッケージ
+# pip install -r requirements.txt
+#
+# 別途 FFmpeg のインストールが必要:
+#   Windows: choco install ffmpeg
+#   Mac:     brew install ffmpeg
+#   Linux:   apt-get install ffmpeg
+
+openai>=1.54.0
+anthropic>=0.39.0
+pydub>=0.25.1
+moviepy>=1.0.3
+tqdm>=4.66.0
+chardet>=5.2.0
+python-dotenv>=1.0.0
