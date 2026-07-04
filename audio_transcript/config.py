@@ -327,10 +327,13 @@ class TranscriberConfig:
             print("無効な数値です。")
 
 
-# グローバル設定インスタンス
-config = TranscriberConfig()
+# グローバル設定インスタンス（遅延生成: 初回 get_config() で構築）
+config = None
 
 
 def get_config():
-    """グローバル設定インスタンスを取得"""
+    """設定インスタンスを取得する（初回呼び出し時に生成）。"""
+    global config
+    if config is None:
+        config = TranscriberConfig()
     return config

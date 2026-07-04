@@ -24,10 +24,9 @@ dev = [
     "pytest>=8.0.0",
 ]
 
-# パッケージ化（Phase 4 で src/audio_transcript へ移行予定）の暫定エントリポイント。
-# 現状は最新版スクリプトを直接実行する。
+# エントリポイントはパッケージの CLI を指す。
 [project.scripts]
-audio-transcript = "audio_transcriber_202506:main"
+audio-transcript = "audio_transcript.cli:main"
 
 [tool.setuptools]
 # audio_transcript パッケージへ分割移行中。ルートには起動エントリのみ残す。
