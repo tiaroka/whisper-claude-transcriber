@@ -450,7 +450,8 @@ class ParallelAudioTranscriber:
         
         try:
             # OpenAIクライアントをワーカー内で初期化（スレッドセーフ）
-            client = OpenAI()
+            # タイムアウトを600秒に設定（大きなファイルの処理用）
+            client = OpenAI(timeout=600.0)
             
             # ファイル名からメタデータを取得
             filename = os.path.basename(audio_file_path)
