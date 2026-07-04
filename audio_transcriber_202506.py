@@ -82,6 +82,9 @@ except ImportError as e:
     print("pip install pydub openai anthropic moviepy tqdm chardet")
     sys.exit(1)
 
+# クライアント/APIキー処理の一元化モジュール
+from clients import create_openai_client, create_anthropic_client, get_anthropic_api_key
+
 # moviepyを別途インポート（新旧両方の構造に対応）
 MOVIEPY_AVAILABLE = True
 VideoFileClip = None
@@ -444,7 +447,7 @@ class ParallelAudioTranscriber:
         try:
             # OpenAIクライアントをワーカー内で初期化（スレッドセーフ）
             # タイムアウトを600秒に設定（大きなファイルの処理用）
-            client = OpenAI(timeout=600.0)
+            client = create_openai_client(timeout=600.0)
             
             # ファイル名からメタデータを取得
             filename = os.path.basename(audio_file_path)
@@ -615,8 +618,8 @@ def claude_processing_worker(args: Tuple[str, str, str, str]) -> Tuple[bool, str
     input_path, output_path, system_prompt, anthropic_api_key = args
     
     try:
-        client = anthropic.Anthropic(api_key=anthropic_api_key)
-        
+        client = create_anthropic_client(api_key=anthropic_api_key)
+
         # エンコーディングを検出
         with open(input_path, "rb") as f:
             raw_data = f.read()
@@ -657,9 +660,7 @@ def claude_processing_worker(args: Tuple[str, str, str, str]) -> Tuple[bool, str
 
 def process_files_with_claude_parallel(input_directory, output_directory, output_prefix):
     """並列処理によるClaude後処理"""
-    anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not anthropic_api_key:
-        raise ValueError("ANTHROPIC_API_KEY環境変数が設定されていません")
+    anthropic_api_key = get_anthropic_api_key()
 
     files_in_directory = os.listdir(input_directory)
     file_pattern = re.compile(r'^split_(.+?)_\d+_part_\d+\.txt$')
@@ -963,11 +964,8 @@ def process_transcripts_optimized_parallel(input_directory, output_directory, ou
     print(f"処理対象グループ数: {len(file_groups)}")
     
     # Claude API設定
-    anthropic_api_key = os.getenv("ANTHROPIC_API_KEY")
-    if anthropic_api_key:
-        client = anthropic.Anthropic(api_key=anthropic_api_key)
-    else:
-        client = None
+    client = create_anthropic_client(required=False)
+    if client is None:
         print("警告: ANTHROPIC_API_KEYが設定されていません。Claude処理をスキップします。")
     
     def process_group(args: Tuple[str, List[str], any]) -> Tuple[bool, str, str]:
