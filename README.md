@@ -96,30 +96,32 @@ ANTHROPIC_API_KEY=your_anthropic_api_key
 
 ## モジュール構成
 
-最新版では以下のモジュールが含まれています：
+処理は `audio_transcript/` パッケージに責務ごとに分割されています。ルートの
+`audio_transcriber_202506.py` は起動用の薄いシムです。
 
-1. **メインモジュール** (`audio_transcriber_202506.py`)
-   - 統合版のメインプログラム
-   - 並列処理機能を内包
-   - 拡張されたメニューシステム
+```
+audio_transcriber_202506.py   起動エントリ（audio_transcript.cli:main を呼ぶだけ）
+audio_transcript/
+├── cli.py            対話メニュー
+├── flows.py          音声変換・文字起こしの実行フロー
+├── settings.py       実行時設定（パス・ワーカー数・設定）
+├── runtime.py        設定の遅延シングルトン（get_settings）
+├── env.py            入出力パス解決・APIキー読み込み
+├── config.py         設定管理（transcriber_config.json の読み書き）
+├── clients.py        OpenAI / Anthropic クライアント生成の一元化
+├── progress.py       並列処理の進捗管理
+├── tempdir.py        一時ディレクトリ（tmp_whisper_*）管理
+├── audio_files.py    音声・動画ファイルの判定
+├── audio.py          音声のエンコード・分割（並列）
+├── whisper.py        Whisper による並列文字起こし
+├── vtt.py            VTT 解析・タイムスタンプ変換
+├── tokens.py         トークン数推定・バッチサイズ計算
+├── claude.py         Claude によるバッチ整形
+├── japanese.py       日本語特化の重複検出・テキスト統合
+└── japanese_flow.py  最適化フロー（Whisper→日本語処理→Claude）と統合
+```
 
-2. **日本語処理モジュール** (`japanese_text_processor.py`)
-   - TypeScriptから移植された高度な日本語処理機能
-   - レーベンシュタイン距離による類似度計算
-   - 品質評価による重複除去
-   - インテリジェントなテキストマージ
-
-3. **実行環境設定モジュール** (`env.py`)
-   - 入出力ディレクトリの解決
-   - 環境変数／.envファイルからのAPIキー読み込み
-
-4. **設定管理モジュール** (`config.py`)
-   - 対話的な設定管理システム
-   - 設定の永続化機能
-
-5. **設定ファイル** (`transcriber_config.json`)
-   - 処理パラメータの設定
-   - ワーカー数、言語設定、API設定など
+設定は `transcriber_config.json`（処理パラメータ・ワーカー数・言語・Claudeモデル等）で管理します。
 
 ## 処理フロー
 

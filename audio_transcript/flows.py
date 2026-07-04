@@ -3,12 +3,9 @@
 import time
 
 from audio_transcript.audio import process_files_parallel, process_audio_files_parallel
-from audio_transcript.claude import process_files_with_claude_parallel, retry_failed_files_parallel
 from audio_transcript.runtime import get_settings
 from audio_transcript.tempdir import TempDirectoryManager
-from audio_transcript.text_utils import (
-    concatenate_transcripts, split_text_files_by_timecode, concatenate_split_files,
-)
+from audio_transcript.text_utils import concatenate_transcripts, split_text_files_by_timecode
 from audio_transcript.whisper import ParallelAudioTranscriber
 
 
@@ -90,60 +87,6 @@ def run_transcription_parallel():
         # 文字起こし結果の分割
         temp_dir = output_temp_manager.get_or_create_temp_directory()
         split_text_files_by_timecode(temp_dir)
-        
-    except Exception as e:
-        print(f"処理中にエラーが発生しました: {str(e)}")
-
-
-def run_post_processing_parallel():
-    """並列処理によるClaude文字起こし後処理を実行します。"""
-    print("=== 並列処理によるClaude文字起こし後処理を開始します ===")
-    print(f"並列処理設定: 最大{get_settings().transcription_workers}ワーカー（API制限考慮）")
-    
-    output_prefix = "corrected_"
-    
-    # TempDirectoryManagerのインスタンスを作成
-    temp_manager = TempDirectoryManager(get_settings().output_dir)
-    
-    try:
-        # 最新の一時ディレクトリを取得
-        latest_temp_dir = temp_manager.find_latest_temp_directory()
-        
-        if not latest_temp_dir:
-            print("出力ディレクトリに一時ディレクトリが見つかりません。")
-            return
-        
-        print(f"最新の一時ディレクトリ内のファイルを処理しています: {latest_temp_dir}")
-        
-        # 並列処理によるClaude後処理
-        start_time = time.time()
-        failed_files = process_files_with_claude_parallel(latest_temp_dir, get_settings().output_dir, output_prefix)
-        processing_time = time.time() - start_time
-        
-        print(f"\nClaude処理完了: {processing_time:.1f}秒")
-        
-        if failed_files:
-            print(f"初回の処理が完了しました。{len(failed_files)}個のファイルが過負荷エラーで失敗しました。")
-            
-            start_time = time.time()
-            still_failed = retry_failed_files_parallel(failed_files, get_settings().output_dir, output_prefix)
-            retry_time = time.time() - start_time
-            
-            print(f"リトライ処理完了: {retry_time:.1f}秒")
-            
-            if still_failed:
-                print(f"リトライ後も、{len(still_failed)}個のファイルが失敗しました:")
-                for file in still_failed:
-                    print(f"  - {file}")
-            else:
-                print("リトライ後、すべてのファイルの処理に成功しました。")
-        else:
-            print("初回の試行ですべてのファイルの処理に成功しました。")
-        
-        # 結合処理
-        concatenate_split_files(get_settings().output_dir, "merged_", output_prefix)
-        
-        print(f"総Claude処理時間: {processing_time + (retry_time if 'retry_time' in locals() else 0):.1f}秒")
         
     except Exception as e:
         print(f"処理中にエラーが発生しました: {str(e)}")
