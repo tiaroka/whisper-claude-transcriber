@@ -35,7 +35,7 @@ py-modules = [
     "audio_transcriber_202506",
     "config",
     "japanese_text_processor",
-    "colab_local_compatibility",
+    "env",
 ]
 
 [tool.pytest.ini_options]

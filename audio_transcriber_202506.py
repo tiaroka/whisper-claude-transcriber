@@ -23,8 +23,8 @@
 - 並列処理による大幅な処理時間短縮
 
 作業環境:
-- 作業フォルダ: Google Colab環境ではGoogle Drive上のフォルダ、ローカル環境ではローカルフォルダを使用します。
-- APIキーの管理: Google Colab環境ではGoogle Cloud Secret Managerを通じて取得し、ローカル環境では環境変数または.envファイルから取得します。
+- 作業フォルダ: カレントディレクトリ配下の Input / Output フォルダを使用します。
+- APIキーの管理: 環境変数または .env ファイルから取得します。
 
 使用方法:
 python audio_transcriber_202506.py
@@ -45,11 +45,11 @@ from pathlib import Path
 from typing import List, Dict, Tuple, Optional, Any
 import queue
 
-# 互換性モジュールのインポート
+# 実行環境設定モジュールのインポート
 try:
-    from colab_local_compatibility import is_running_in_colab, setup_environment, get_api_keys
+    from env import setup_environment, get_api_keys
 except ImportError:
-    print("互換性モジュール (colab_local_compatibility.py) が見つかりません。")
+    print("実行環境設定モジュール (env.py) が見つかりません。")
     print("同じディレクトリに配置してください。")
     sys.exit(1)
 
@@ -68,13 +68,6 @@ except ImportError:
     print("設定管理モジュール (config.py) が見つかりません。")
     print("同じディレクトリに配置してください。")
     sys.exit(1)
-
-# Google Colab環境の場合のみ必要なパッケージをインストール
-if is_running_in_colab():
-    import subprocess
-    subprocess.run(["pip", "install", "google-cloud-secret-manager", "openai", "anthropic", 
-                   "pydub", "httpx==0.26.0", "openai==1.54.0", "chardet"], check=True)
-    subprocess.run(["apt-get", "install", "-y", "ffmpeg"], check=True)
 
 # 必要なパッケージのインポート
 try:

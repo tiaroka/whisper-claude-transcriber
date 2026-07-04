@@ -9,7 +9,6 @@
 - OpenAI Whisperによる高精度な音声認識
 - Claude AIによる文字起こし結果の整形・修正
 - タイムスタンプの自動生成と集約
-- Google Colab環境とローカル環境の両方に対応
 - 日本語特化の重複検出・テキスト統合機能（最新版）
 - 並列処理による高速化（設定可能なワーカー数）
 
@@ -49,24 +48,17 @@ ANTHROPIC_API_KEY=your_anthropic_api_key
 
 ## 使用方法
 
-このシステムは、ローカル環境とGoogle Colab環境の両方で利用できます。
-
-### ローカル環境での使用方法
+ローカル環境（Windows / Mac / Linux）で実行します。
 
 1. 入力ディレクトリに処理したい音声・動画ファイルを配置します。
-   - デフォルトでは `input` ディレクトリが使用されます。
+   - デフォルトでは `Input` ディレクトリが使用されます。
 
 2. プログラムを実行します。
    ```bash
-   # 最新版（並列処理統合版）
    python audio_transcriber_202506.py
-   
-   # 旧版（標準版）
-   python audio_transcriber_202502.py
-   
-   # 旧版（並列処理版）
-   python audio_transcriber_parallel.py
    ```
+   旧版（`audio_transcriber_202502.py` / `audio_transcriber_parallel.py`）は
+   `legacy/` に退避しています。通常は最新版を使用してください。
 
 3. メニューから実行したい処理を選択します。
    - **1**: 音声ファイルのエンコードと分割
@@ -78,32 +70,7 @@ ANTHROPIC_API_KEY=your_anthropic_api_key
    - **7**: 全般設定変更 ※最新版のみ
    - **0**: 終了
 
-5. 処理が完了すると、結果が `output` ディレクトリに保存されます。
-
-### Google Colabでの使用方法
-
-1. `colab-notebook.ipynb`をGoogle Colabで開きます。
-   - GitHubからノートブックを直接開く場合: [Open in Colab]ボタンをクリックします。
-   - ローカルからアップロードする場合: Google Colabを開き、[ファイル] > [ノートブックをアップロード]を選択します。
-
-2. ノートブック内のセルを順番に実行します：
-   - 必要なライブラリのインストール
-   - Google Driveのマウント
-   - 必要なモジュールのダウンロード
-   - 互換性モジュールの作成
-
-3. APIキーを設定します（以下のいずれかの方法）：
-   - Google Cloud Secret Managerを使用
-   - プロンプトに従って直接入力
-   - コード内で直接設定
-
-4. 処理したい音声・動画ファイルをGoogle Driveの指定フォルダにアップロードします。
-   - デフォルトのパス: `/content/drive/MyDrive/開発/Whisper/Input`
-
-5. 「プログラム実行」セルを実行し、メニューから処理を選択します。
-
-6. 処理が完了すると、結果ファイルはGoogle Driveの出力フォルダに保存されます。
-   - デフォルトのパス: `/content/drive/MyDrive/開発/Whisper/Output`
+5. 処理が完了すると、結果が `Output` ディレクトリに保存されます。
 
 ### バージョンの違い
 
@@ -142,10 +109,9 @@ ANTHROPIC_API_KEY=your_anthropic_api_key
    - 品質評価による重複除去
    - インテリジェントなテキストマージ
 
-3. **互換性モジュール** (`colab_local_compatibility.py`)
-   - Colab/ローカル環境の互換性関数
-   - 環境設定関連の機能
-   - APIキー管理
+3. **実行環境設定モジュール** (`env.py`)
+   - 入出力ディレクトリの解決
+   - 環境変数／.envファイルからのAPIキー読み込み
 
 4. **設定管理モジュール** (`config.py`)
    - 対話的な設定管理システム
