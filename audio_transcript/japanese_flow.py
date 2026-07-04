@@ -31,7 +31,9 @@ def process_transcripts_optimized_parallel(input_directory, output_directory, ou
     vtt_files = []
     
     for filename in os.listdir(input_directory):
-        if filename.startswith(output_prefix) and filename.endswith(".txt"):
+        # タイムコード分割で作られる *_part_*.txt は元の split_X_N.txt と重複するため除外
+        # （除外しないと optimized_X.txt と optimized_X_N_part.txt が二重生成される）
+        if filename.startswith(output_prefix) and filename.endswith(".txt") and "_part_" not in filename:
             file_path = os.path.join(input_directory, filename)
             # VTT形式かチェック
             try:

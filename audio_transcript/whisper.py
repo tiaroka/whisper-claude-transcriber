@@ -171,30 +171,51 @@ class ParallelAudioTranscriber:
             return
         
         print(f"並列文字起こし開始: {len(tasks)}ファイル, {self.max_workers}ワーカー")
-        
+
         # 進捗管理を初期化
         progress_manager = ProgressManager(len(tasks))
-        
-        processed_count = 0
-        error_count = 0
-        
-        # ThreadPoolExecutorを使用して並列処理（API制限を考慮）
-        with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            # タスクを投入
-            future_to_task = {executor.submit(self.transcribe_audio_worker, task): task for task in tasks}
-            
-            # 結果を処理
-            for future in concurrent.futures.as_completed(future_to_task):
-                success, message = future.result()
-                
-                if success:
-                    processed_count += 1
-                else:
-                    error_count += 1
-                
-                progress_manager.update_progress(success)
-                
-                # API制限を考慮して少し待機
-                time.sleep(0.1)
-        
+
+        # 初回 + リトライ2回。一時的なレート制限/タイムアウトで欠落するのを防ぐ
+        max_attempts = 3
+        remaining = tasks
+
+        for attempt in range(1, max_attempts + 1):
+            if not remaining:
+                break
+
+            if attempt > 1:
+                # バックオフしてから失敗分だけ再試行
+                backoff = 2.0 * attempt
+                print(f"\n文字起こしに失敗した {len(remaining)} ファイルをリトライします "
+                      f"（{attempt - 1}/{max_attempts - 1}回目, {backoff:.0f}秒待機）...")
+                time.sleep(backoff)
+
+            failed = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+                future_to_task = {executor.submit(self.transcribe_audio_worker, task): task for task in remaining}
+
+                for future in concurrent.futures.as_completed(future_to_task):
+                    task = future_to_task[future]
+                    success, message = future.result()
+
+                    if success:
+                        progress_manager.update_progress(True)
+                    else:
+                        failed.append(task)
+                        # 失敗理由を表示（握りつぶさない）
+                        print(f"\n{message}")
+                        # 進捗は最終試行でのみ失敗として計上（リトライ中は保留）
+                        if attempt == max_attempts:
+                            progress_manager.update_progress(False)
+
+                    # API制限を考慮して少し待機
+                    time.sleep(0.1)
+
+            remaining = failed
+
         progress_manager.finish()
+
+        if remaining:
+            print(f"\n⚠️ {len(remaining)}ファイルはリトライ後も文字起こしに失敗しました:")
+            for full_path, _ in remaining:
+                print(f"  - {os.path.basename(full_path)}")
