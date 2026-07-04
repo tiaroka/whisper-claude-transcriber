@@ -30,14 +30,9 @@ dev = [
 audio-transcript = "audio_transcriber_202506:main"
 
 [tool.setuptools]
-# 現状はモジュール分割前のため、フラットな単一モジュール構成を明示する。
-py-modules = [
-    "audio_transcriber_202506",
-    "config",
-    "japanese_text_processor",
-    "env",
-    "clients",
-]
+# audio_transcript パッケージへ分割移行中。ルートには起動エントリのみ残す。
+packages = ["audio_transcript"]
+py-modules = ["audio_transcriber_202506"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -45,28 +45,14 @@ from pathlib import Path
 from typing import List, Dict, Tuple, Optional, Any
 import queue
 
-# 実行環境設定モジュールのインポート
+# パッケージ内モジュールのインポート
 try:
-    from env import setup_environment, get_api_keys
-except ImportError:
-    print("実行環境設定モジュール (env.py) が見つかりません。")
-    print("同じディレクトリに配置してください。")
-    sys.exit(1)
-
-# 日本語テキスト処理モジュールのインポート
-try:
-    from japanese_text_processor import JapaneseTextProcessor, TranscriptItem
-except ImportError:
-    print("日本語テキスト処理モジュール (japanese_text_processor.py) が見つかりません。")
-    print("同じディレクトリに配置してください。")
-    sys.exit(1)
-
-# 設定管理モジュールのインポート
-try:
-    from config import get_config
-except ImportError:
-    print("設定管理モジュール (config.py) が見つかりません。")
-    print("同じディレクトリに配置してください。")
+    from audio_transcript.env import setup_environment, get_api_keys
+    from audio_transcript.japanese import JapaneseTextProcessor, TranscriptItem
+    from audio_transcript.config import get_config
+except ImportError as e:
+    print(f"audio_transcript パッケージのインポートに失敗しました: {e}")
+    print("リポジトリのルートディレクトリから実行してください。")
     sys.exit(1)
 
 # 必要なパッケージのインポート
@@ -83,7 +69,23 @@ except ImportError as e:
     sys.exit(1)
 
 # クライアント/APIキー処理の一元化モジュール
-from clients import create_openai_client, create_anthropic_client, get_anthropic_api_key
+from audio_transcript.clients import create_openai_client, create_anthropic_client, get_anthropic_api_key
+
+# パッケージへ分離した純粋関数群
+from audio_transcript.progress import ProgressManager
+from audio_transcript.tempdir import TempDirectoryManager
+from audio_transcript.audio_files import (
+    SUPPORTED_AUDIO_FORMATS, SUPPORTED_VIDEO_FORMATS,
+    is_audio_file, is_video_file, is_encoded_audio_file,
+)
+from audio_transcript.vtt import (
+    parse_vtt_to_transcript_items, _timestamp_to_seconds, find_timecode_splits,
+)
+from audio_transcript.text_utils import (
+    natural_sort_key, concatenate_transcripts, split_text_file,
+    split_text_files_by_timecode, aggregate_timestamps, concatenate_split_files,
+)
+from audio_transcript.tokens import estimate_tokens, calculate_optimal_batch_size
 
 # moviepyを別途インポート（新旧両方の構造に対応）
 MOVIEPY_AVAILABLE = True
@@ -139,125 +141,6 @@ app_config = get_config()
 MAX_WORKERS = min(app_config.get("max_workers", 8), mp.cpu_count())
 TRANSCRIPTION_WORKERS = min(app_config.get("transcription_workers", 4), mp.cpu_count() // 2)
 
-class ProgressManager:
-    """並列処理の進捗管理クラス"""
-    
-    def __init__(self, total_tasks: int):
-        self.total_tasks = total_tasks
-        self.completed_tasks = 0
-        self.failed_tasks = 0
-        self.lock = threading.Lock()
-        self.start_time = time.time()
-    
-    def update_progress(self, success: bool = True):
-        """進捗を更新"""
-        with self.lock:
-            if success:
-                self.completed_tasks += 1
-            else:
-                self.failed_tasks += 1
-            
-            total_processed = self.completed_tasks + self.failed_tasks
-            elapsed_time = time.time() - self.start_time
-            
-            if total_processed > 0:
-                avg_time = elapsed_time / total_processed
-                remaining_tasks = self.total_tasks - total_processed
-                estimated_remaining = avg_time * remaining_tasks
-                
-                print(f"\r進捗: {total_processed}/{self.total_tasks} "
-                      f"(成功: {self.completed_tasks}, 失敗: {self.failed_tasks}) "
-                      f"経過時間: {elapsed_time:.1f}s "
-                      f"残り予想: {estimated_remaining:.1f}s", end="", flush=True)
-    
-    def finish(self):
-        """進捗管理を終了"""
-        elapsed_time = time.time() - self.start_time
-        print(f"\n完了: 総処理時間 {elapsed_time:.1f}s")
-        print(f"成功: {self.completed_tasks}, 失敗: {self.failed_tasks}")
-
-# 一時ディレクトリの管理クラス
-class TempDirectoryManager:
-    def __init__(self, base_dir, prefix="tmp_whisper_"):
-        self.base_dir = base_dir
-        self.prefix = prefix
-        self.current_temp_dir = None
-
-    def get_temp_directory(self):
-        """
-        現在の一時ディレクトリを取得します。
-        存在しない場合は None を返します。
-        """
-        return self.current_temp_dir
-
-    def find_latest_temp_directory(self):
-        """
-        最新の一時ディレクトリを検索して返します。
-        見つからない場合は None を返します。
-        """
-        temp_dirs = [d for d in os.listdir(self.base_dir) if d.startswith(self.prefix)]
-        if not temp_dirs:
-            return None
-        latest_dir = max(temp_dirs, key=lambda x: os.path.getctime(os.path.join(self.base_dir, x)))
-        return os.path.join(self.base_dir, latest_dir)
-
-    def create_temp_directory(self):
-        """
-        新しい一時ディレクトリを作成します。
-        """
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        temp_dir_name = f"{self.prefix}{timestamp}"
-        temp_dir_path = os.path.join(self.base_dir, temp_dir_name)
-        os.makedirs(temp_dir_path, exist_ok=True)
-        self.current_temp_dir = temp_dir_path
-        return temp_dir_path
-
-    def get_or_create_temp_directory(self):
-        """
-        一時ディレクトリを取得または作成します。
-        1. 現在の一時ディレクトリがある場合はそれを返します。
-        2. なければ最新の一時ディレクトリを検索して返します。
-        3. 見つからなければ新しい一時ディレクトリを作成して返します。
-        """
-        if self.current_temp_dir and os.path.exists(self.current_temp_dir):
-            return self.current_temp_dir
-
-        latest_dir = self.find_latest_temp_directory()
-        if latest_dir:
-            self.current_temp_dir = latest_dir
-            return latest_dir
-
-        return self.create_temp_directory()
-
-    def clear_all_temp_directories(self):
-        """全ての一時ディレクトリを削除します。"""
-        temp_dirs = [d for d in os.listdir(self.base_dir) if d.startswith(self.prefix)]
-        for dir_name in temp_dirs:
-            dir_path = os.path.join(self.base_dir, dir_name)
-            try:
-                shutil.rmtree(dir_path)
-                print(f"Removed temporary directory: {dir_path}")
-            except Exception as e:
-                print(f"Error removing directory {dir_path}: {str(e)}")
-
-        self.current_temp_dir = None
-        print("All temporary directories have been cleared.")
-
-# サポートされる音声・動画フォーマットをグローバルに定義
-SUPPORTED_AUDIO_FORMATS = ['.m4a', '.aac', '.mp3', '.wav']
-SUPPORTED_VIDEO_FORMATS = ['.mp4', '.avi', '.mov']
-
-def is_audio_file(filename):
-    """指定されたファイルが音声ファイルかどうかを判定する。"""
-    return any(filename.lower().endswith(ext) for ext in SUPPORTED_AUDIO_FORMATS)
-
-def is_video_file(filename):
-    """指定されたファイルが動画ファイルかどうかを判定する。"""
-    return any(filename.lower().endswith(ext) for ext in SUPPORTED_VIDEO_FORMATS)
-
-def is_encoded_audio_file(filename):
-    """指定されたファイルがエンコードされた音声ファイルかどうかを判定する。"""
-    return filename.endswith('_encoded.mp3')
 
 def extract_audio_worker(args: Tuple[str, str, int]) -> Tuple[bool, str]:
     """音声抽出のワーカー関数（並列処理用）"""
@@ -735,120 +618,6 @@ def process_files_with_claude_parallel(input_directory, output_directory, output
     
     return failed_files
 
-def natural_sort_key(s):
-    return [int(c) if c.isdigit() else c.lower() for c in re.split(r'(\d+)', s)]
-
-def concatenate_transcripts(output_directory, output_prefix):
-    # TempDirectoryManagerのインスタンスを作成
-    temp_manager = TempDirectoryManager(output_directory)
-
-    # 最新の一時ディレクトリを取得
-    latest_temp_dir = temp_manager.find_latest_temp_directory()
-
-    if not latest_temp_dir:
-        print("No temporary directory found in the output directory.")
-        return
-
-    print(f"Using latest temporary directory: {latest_temp_dir}")
-
-    # 最新の一時ディレクトリ内のファイルをリストアップ
-    files_in_directory = os.listdir(latest_temp_dir)
-    target_files = [f for f in files_in_directory if f.startswith(output_prefix) and f.endswith(".txt")]
-
-    if not target_files:
-        print(f"No files with prefix '{output_prefix}' found in the temporary directory.")
-        return
-
-    # 自然順でソート
-    target_files.sort(key=natural_sort_key)
-
-    # 出力ファイル名の生成
-    base_filename = "_".join(target_files[0].split("_")[1:-1])
-    output_txt_file = os.path.join(output_directory, f"{base_filename}_full.txt")
-
-    # ファイルの結合
-    with open(output_txt_file, "w", encoding="utf-8") as outfile:
-        for fname in target_files:
-            full_path = os.path.join(latest_temp_dir, fname)
-            print(f"Concatenating file: {fname}")  # 処理中のファイル名を表示
-            
-            # エンコーディングを検出
-            with open(full_path, "rb") as f:
-                raw_data = f.read()
-                result = chardet.detect(raw_data)
-                encoding = result['encoding']
-                print(f"Detected encoding: {encoding} (confidence: {result['confidence']})")
-            
-            # 検出したエンコーディングでファイルを読み込む
-            try:
-                with open(full_path, "r", encoding=encoding) as infile:
-                    outfile.write(infile.read())
-                    outfile.write("\n\n")  # ファイル間に空行を追加
-            except UnicodeDecodeError as e:
-                print(f"Error decoding {fname} with {encoding}: {e}")
-                print("Trying with 'utf-8' and error replacement...")
-                with open(full_path, "r", encoding="utf-8", errors="replace") as infile:
-                    outfile.write(infile.read())
-                    outfile.write("\n\n")
-
-    print(f"Exported concatenated transcript to {output_txt_file}")
-
-def find_timecode_splits(lines, interval=600):
-    timecode_pattern = re.compile(r'(\d{2}):(\d{2}):(\d{2})\.\d{3} -->')
-    splits = []
-    last_split_second = 0
-
-    for i, line in enumerate(lines):
-        match = timecode_pattern.match(line)
-        if match:
-            hours, minutes, seconds = map(int, match.groups())
-            current_seconds = hours * 3600 + minutes * 60 + seconds
-            if current_seconds >= last_split_second + interval:
-                splits.append(i)
-                last_split_second = current_seconds
-    return splits
-
-def split_text_file(file_path):
-    # エンコーディングを検出
-    with open(file_path, "rb") as f:
-        raw_data = f.read()
-        result = chardet.detect(raw_data)
-        encoding = result['encoding']
-        print(f"Detected encoding for {os.path.basename(file_path)}: {encoding} (confidence: {result['confidence']})")
-    
-    try:
-        with open(file_path, 'r', encoding=encoding) as file:
-            lines = file.readlines()
-    except UnicodeDecodeError as e:
-        print(f"Error decoding {file_path} with {encoding}: {e}")
-        print("Trying with 'utf-8' and error replacement...")
-        with open(file_path, 'r', encoding='utf-8', errors='replace') as file:
-            lines = file.readlines()
-
-    split_points = find_timecode_splits(lines)
-    parts = []
-    start = 0
-
-    for split_point in split_points:
-        parts.append(lines[start:split_point])
-        start = split_point
-    if start < len(lines):
-        parts.append(lines[start:])
-
-    return parts
-
-def split_text_files_by_timecode(directory):
-    for filename in os.listdir(directory):
-        if filename.endswith(".txt") and not filename.endswith("_part_1.txt"):  # 既に分割されたファイルを除外
-            file_path = os.path.join(directory, filename)
-            parts = split_text_file(file_path)
-            for index, part in enumerate(parts):
-                part_filename = f"{os.path.splitext(filename)[0]}_part_{index + 1}.txt"
-                part_path = os.path.join(directory, part_filename)
-                with open(part_path, 'w', encoding='utf-8') as f:
-                    f.writelines(part)
-                print(f"File {filename} split into {part_filename}")
-
 def retry_failed_files_parallel(failed_files, output_directory, output_prefix):
     """並列処理による失敗ファイルのリトライ"""
     if not failed_files:
@@ -864,59 +633,6 @@ def retry_failed_files_parallel(failed_files, output_directory, output_prefix):
     )
     
     return still_failed
-
-def parse_vtt_to_transcript_items(vtt_content: str) -> List[TranscriptItem]:
-    """VTT形式のコンテンツをTranscriptItemのリストに変換"""
-    lines = vtt_content.strip().split('\n')
-    items = []
-    
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        
-        # タイムスタンプ行を検出
-        if ' --> ' in line:
-            timestamp_match = re.match(r'(\d{2}:\d{2}:\d{2}\.\d{3}) --> (\d{2}:\d{2}:\d{2}\.\d{3})', line)
-            if timestamp_match:
-                start_time, end_time = timestamp_match.groups()
-                
-                # 次の行がテキスト内容
-                i += 1
-                if i < len(lines):
-                    text_content = lines[i].strip()
-                    
-                    if text_content:  # 空のテキストでない場合
-                        # タイムスタンプを秒に変換
-                        start_seconds = _timestamp_to_seconds(start_time)
-                        
-                        # ISO形式のタイムスタンプに変換
-                        timestamp_iso = datetime.fromtimestamp(start_seconds).isoformat() + 'Z'
-                        
-                        item = TranscriptItem(
-                            id=len(items) + 1,
-                            time=start_time[:8],  # HH:MM:SS部分のみ
-                            timestamp=timestamp_iso,
-                            text=text_content,  # VTTから抽出した純粋なテキスト（タイムスタンプなし）
-                            marked=False
-                        )
-                        items.append(item)
-        
-        i += 1
-    
-    return items
-
-def _timestamp_to_seconds(timestamp_str: str) -> float:
-    """HH:MM:SS.mmm形式のタイムスタンプを秒に変換"""
-    parts = timestamp_str.split(':')
-    hours = int(parts[0])
-    minutes = int(parts[1])
-    seconds_parts = parts[2].split('.')
-    seconds = int(seconds_parts[0])
-    milliseconds = int(seconds_parts[1]) if len(seconds_parts) > 1 else 0
-    
-    total_seconds = hours * 3600 + minutes * 60 + seconds + milliseconds / 1000.0
-    return total_seconds
-
 
 def process_transcripts_optimized_parallel(input_directory, output_directory, output_prefix="split_"):
     """
@@ -1058,34 +774,6 @@ def process_transcripts_optimized_parallel(input_directory, output_directory, ou
     
     progress_manager.finish()
     print(f"\n並列最適化処理完了: {processed_count}グループ処理, {error_count}エラー")
-
-def estimate_tokens(text: str) -> int:
-    """テキストのトークン数を推定（日本語：約0.5文字/トークン、英語：約0.25単語/トークン）"""
-    # 日本語文字（ひらがな、カタカナ、漢字）とその他を分けて計算
-    japanese_chars = sum(1 for c in text if '\u3040' <= c <= '\u309F' or '\u30A0' <= c <= '\u30FF' or '\u4E00' <= c <= '\u9FAF')
-    other_chars = len(text) - japanese_chars
-    
-    # 日本語：2文字≈1トークン、英語：4文字≈1トークン
-    estimated_tokens = (japanese_chars / 2) + (other_chars / 4)
-    return int(estimated_tokens * 1.2)  # 安全マージンとして20%追加
-
-def calculate_optimal_batch_size(items: List[TranscriptItem], max_context_tokens: int = 150000) -> int:
-    """アイテムリストから最適なバッチサイズを計算"""
-    if not items:
-        return 10
-    
-    # システムプロンプトのトークン数を推定
-    system_prompt_tokens = 200  # 固定値として推定
-    
-    # 平均アイテム長を計算
-    avg_item_length = sum(len(f"[{item.time}] {item.text}") for item in items[:min(10, len(items))]) / min(10, len(items))
-    avg_tokens_per_item = estimate_tokens(f"sample text of length {avg_item_length}" * int(avg_item_length / 30))
-    
-    # 安全なバッチサイズを計算
-    safe_tokens_for_content = max_context_tokens - system_prompt_tokens - 1000  # 1000トークンをレスポンス用に確保
-    optimal_batch_size = max(1, min(50, int(safe_tokens_for_content / max(avg_tokens_per_item, 100))))
-    
-    return optimal_batch_size
 
 def process_with_claude_batch_parallel(client, items: List[TranscriptItem], base_name: str, batch_size: int = None) -> str:
     """並列処理版：動的バッチサイズでClaude APIを使用して最終整形"""
@@ -1262,87 +950,6 @@ def create_enhanced_unified_transcript_parallel(input_directory, output_prefix):
     
     progress_manager.finish()
     print(f"\n並列統合完了: {processed_count}グループ処理, {error_count}エラー")
-
-def aggregate_timestamps(text, segment_size=3):
-    """
-    複数の発言をセグメント化し、各セグメントの開始時にのみタイムスタンプを表示します。
-    """
-    # VTT形式のタイムスタンプと発言テキストのペアを抽出
-    pattern = r'(\d{2}:\d{2}:\d{2}\.\d{3} --> \d{2}:\d{2}:\d{2}\.\d{3})\n(.*?)(?=\n\d{2}:\d{2}:\d{2}\.\d{3}|\Z)'
-    pairs = re.findall(pattern, text, re.DOTALL)
-    
-    result = []
-    for i, (timestamp, content) in enumerate(pairs):
-        if i % segment_size == 0:
-            # セグメントの先頭にタイムスタンプを追加
-            start_time = re.match(r'(\d{2}:\d{2}:\d{2})\.\d{3}', timestamp).group(1)
-            result.append(f"[{start_time}]")
-        
-        # コンテンツを追加（整形して）
-        cleaned_content = content.strip()
-        if cleaned_content:
-            result.append(cleaned_content)
-    
-    return '\n'.join(result)
-
-def concatenate_split_files(input_directory, new_prefix, prefix):
-    """
-    指定したディレクトリ内で、同じベース名を持ち、パート番号で分割されたファイルを探し、
-    それらの内容を一つのファイルに結合します。結合されたファイルの名前は、
-    元のファイル名に新しいプリフィクスを付けた形になります。
-    """
-    try:
-        # ファイル名リストの取得
-        all_files = [f for f in os.listdir(input_directory) if f.startswith(prefix) and not f.startswith(new_prefix)]
-
-        # ファイルをグループ化
-        file_groups = {}
-        for filename in all_files:
-            match = re.match(r'(.+)_part(\d+)\.txt', filename)
-            if match:
-                base_name, part_num = match.groups()
-                if base_name not in file_groups:
-                    file_groups[base_name] = []
-                file_groups[base_name].append((int(part_num), filename))
-
-        # 各グループを処理
-        for base_name, files in file_groups.items():
-            if len(files) > 1:  # 複数のパートがある場合のみ処理
-                output_file_name = f"{new_prefix}{base_name}.txt"
-                output_file_path = os.path.join(input_directory, output_file_name)
-
-                with open(output_file_path, 'w', encoding='utf-8') as output_file:
-                    for _, filename in sorted(files):
-                        file_path = os.path.join(input_directory, filename)
-                        
-                        # エンコーディングを検出
-                        with open(file_path, "rb") as f:
-                            raw_data = f.read()
-                            result = chardet.detect(raw_data)
-                            encoding = result['encoding']
-                            print(f"Detected encoding for {filename}: {encoding} (confidence: {result['confidence']})")
-                        
-                        try:
-                            with open(file_path, 'r', encoding=encoding) as input_file:
-                                output_file.write(f"### {filename}\n\n")
-                                content = input_file.read()
-                                # タイムスタンプを集約
-                                aggregated_content = aggregate_timestamps(content)
-                                output_file.write(aggregated_content + "\n\n")
-                        except UnicodeDecodeError as e:
-                            print(f"Error decoding {filename} with {encoding}: {e}")
-                            print("Trying with 'utf-8' and error replacement...")
-                            with open(file_path, 'r', encoding='utf-8', errors='replace') as input_file:
-                                output_file.write(f"### {filename}\n\n")
-                                content = input_file.read()
-                                output_file.write(content + "\n\n")
-
-                print(f"Files for {base_name} have been concatenated into: {output_file_path}")
-            else:
-                print(f"Skipping {base_name} as it doesn't have multiple parts.")
-
-    except Exception as e:
-        print(f"An error occurred: {e}")
 
 def run_audio_conversion_parallel():
     """並列処理による音声ファイルをエンコードして分割する処理を実行します。"""
