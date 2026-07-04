@@ -22,7 +22,7 @@ class TranscriberConfig:
         "overlap_seconds": 5,  # オーバーラップ時間（秒）
         "max_workers": 8,  # 最大並列ワーカー数
         "transcription_workers": 4,  # 文字起こし専用ワーカー数
-        "claude_model": "claude-opus-4-20250514",  # Claudeモデル
+        "claude_model": "claude-opus-4-6",  # Claudeモデル
         "claude_batch_size": 10,  # Claudeバッチサイズ
         "claude_temperature": 0.0,  # Claude温度設定
         "similarity_threshold": 0.75,  # 日本語処理類似度閾値

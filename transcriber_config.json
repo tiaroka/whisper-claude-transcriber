@@ -4,7 +4,7 @@
   "overlap_seconds": 5,
   "max_workers": 8,
   "transcription_workers": 4,
-  "claude_model": "claude-opus-4-20250514",
+  "claude_model": "claude-opus-4-6",
   "claude_batch_size": 10,
   "claude_temperature": 0.0,
   "similarity_threshold": 0.75,

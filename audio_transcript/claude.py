@@ -45,7 +45,7 @@ def process_with_claude_batch_parallel(client, items: List[TranscriptItem], base
 
         try:
             response = client.messages.create(
-                model=get_settings().config.get("claude_model", "claude-opus-4-20250514"),
+                model=get_settings().config.get("claude_model", "claude-opus-4-6"),
                 max_tokens=8192,  # 出力トークン数を増加
                 temperature=get_settings().config.get("claude_temperature", 0.0),
                 system=system_prompt,
