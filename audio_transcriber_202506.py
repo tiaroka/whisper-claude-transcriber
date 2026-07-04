@@ -631,7 +631,7 @@ def claude_processing_worker(args: Tuple[str, str, str, str]) -> Tuple[bool, str
                 text_content = file.read()
 
         response = client.messages.create(
-            model="claude-opus-4-20250514",
+            model=app_config.get("claude_model", "claude-opus-4-20250514"),
             max_tokens=4096,
             temperature=0.0,
             system=system_prompt,
@@ -1122,7 +1122,7 @@ def process_with_claude_batch_parallel(client, items: List[TranscriptItem], base
         
         try:
             response = client.messages.create(
-                model="claude-opus-4-20250514",
+                model=app_config.get("claude_model", "claude-opus-4-20250514"),
                 max_tokens=8192,  # 出力トークン数を増加
                 temperature=0.0,
                 system=system_prompt,
