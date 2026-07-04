@@ -20,6 +20,9 @@ ENV/
 # Temporary directories
 tmp_whisper_*/
 
+# 作業日誌・ログ（バージョン管理対象外）
+documents/
+
 # Input and output directories (optional, uncomment if you don't want to include these)
 input/
 output/
