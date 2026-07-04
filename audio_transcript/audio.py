@@ -60,11 +60,11 @@ def extract_audio_worker(args: Tuple[str, str, int]) -> Tuple[bool, str]:
                 if video.audio is None:
                     raise ValueError(f"No audio track found in video: {input_file}")
 
-                # MoviePyの出力を完全に抑制
+                # MoviePyの出力を抑制（logger=Noneで進捗バーを無効化）
+                # 注: moviepy 2.x では write_audiofile の verbose 引数が廃止されたため渡さない
                 video.audio.write_audiofile(
                     output_file,
                     bitrate="128k",
-                    verbose=False,
                     logger=None,
                     fps=44100
                 )
@@ -120,12 +120,14 @@ def process_files_parallel(input_directory, temp_directory):
         # 結果を処理
         for future in concurrent.futures.as_completed(future_to_task):
             success, message = future.result()
-            
+
             if success:
                 processed_count += 1
             else:
                 error_count += 1
-            
+                # 失敗理由を表示（握りつぶさない）
+                print(f"\n{message}")
+
             progress_manager.update_progress(success)
     
     progress_manager.finish()
@@ -205,12 +207,14 @@ def process_audio_files_parallel(temp_directory, segment_length_ms, overlap_ms):
         # 結果を処理
         for future in concurrent.futures.as_completed(future_to_task):
             success, message = future.result()
-            
+
             if success:
                 processed_count += 1
             else:
                 error_count += 1
-            
+                # 失敗理由を表示（握りつぶさない）
+                print(f"\n{message}")
+
             progress_manager.update_progress(success)
     
     progress_manager.finish()

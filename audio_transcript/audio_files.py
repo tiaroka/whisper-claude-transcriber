@@ -1,8 +1,8 @@
 """音声・動画ファイルの判定と対応フォーマット定義。"""
 
 # サポートされる音声・動画フォーマット
-SUPPORTED_AUDIO_FORMATS = ['.m4a', '.aac', '.mp3', '.wav']
-SUPPORTED_VIDEO_FORMATS = ['.mp4', '.avi', '.mov']
+SUPPORTED_AUDIO_FORMATS = ['.m4a', '.aac', '.mp3', '.wav', '.flac', '.ogg', '.opus']
+SUPPORTED_VIDEO_FORMATS = ['.mp4', '.avi', '.mov', '.mkv', '.webm']
 
 
 def is_audio_file(filename):
